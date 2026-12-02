@@ -20,7 +20,12 @@ COPY .cargo ./.cargo
 COPY src ./src
 COPY database ./database
 COPY resources/views ./resources/views
-RUN cargo build --release --bin workbine
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/root/.cargo/build \
+    --mount=type=cache,target=/app/target \
+    CARGO_BUILD_JOBS=$(nproc) cargo build --release --bin workbine \
+    && cp /app/target/release/workbine /usr/local/bin/workbine
 
 FROM debian:bookworm-slim AS runtime
 
@@ -29,7 +34,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=builder /app/target/release/workbine /usr/local/bin/workbine
+COPY --from=builder /usr/local/bin/workbine /usr/local/bin/workbine
 COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 COPY --from=frontend /app/public ./public
 COPY --from=frontend /app/bootstrap/ssr ./bootstrap/ssr
