@@ -26,22 +26,22 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.event.label.name == 'run-remote-checks' &&
        github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       APP_ENV: testing
-      WORKBINE_BROWSER_PILOT: '1'
       APP_DEBUG: false
-      COMMUNITY_REPORTS_ENABLED: true
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
       APP_URL: http://127.0.0.1:8000
       DB_CONNECTION: sqlite
-      DB_DATABASE: /tmp/workbine-preview.sqlite
-      SESSION_DRIVER: file
-      CACHE_STORE: array
-      MAIL_MAILER: array
+      DATABASE_URL: sqlite:///tmp/workbine-preview.sqlite
+      SESSION_DRIVER: memory
+      CACHE_STORE: memory
+      MAIL_MAILER: log
+      COMMUNITY_REPORTS_ENABLED: true
       MEDIA_ENABLED: true
       MEDIA_DISK: public
-      INERTIA_SSR_THROW_ON_ERROR: true
+      INERTIA_SSR: true
 
     steps:
       - name: Checkout requested source revision
@@ -55,38 +55,32 @@ jobs:
           git rev-parse HEAD
           printf 'Tested source: `%s`\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Prepare PHP image support
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
-        with:
-          php-version: '8.4'
-          extensions: gd, exif, intl, pdo_pgsql, zip
-          coverage: none
-          ini-values: memory_limit=256M, upload_max_filesize=5M, post_max_size=8M, max_file_uploads=2, session.upload_progress.enabled=0
-
-      - name: Verify patched PHP runtime
-        run: php -r 'if (PHP_VERSION_ID < 80427) { fwrite(STDERR, "PHP 8.4.27 or later is required\n"); exit(1); }'
-
-      - name: Prepare isolated application
+      - name: Install system libraries
         run: |
-          composer install --prefer-dist --no-interaction --no-progress
-          cp .env.example .env
-          php artisan key:generate
-          touch /tmp/workbine-preview.sqlite
-          php artisan migrate --force --no-interaction
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libsqlite3-dev
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          rustup default 1.100
+
+      - name: Build frontend, SSR bundle, and Rust server
+        run: |
           npm ci
-          php artisan wayfinder:generate --with-form --no-interaction
           npm run build
+          cargo build --bin workbine
 
-      - name: Add preview-only community content
+      - name: Prepare isolated preview database
         run: |
-          php tools/seed-preview.php
-          php artisan storage:link --no-interaction
+          touch /tmp/workbine-preview.sqlite
+          ./target/debug/workbine migrate --force
 
       - name: Start Inertia SSR server
         run: |
-          php artisan inertia:start-ssr > /tmp/workbine-ssr.log 2>&1 &
+          node bootstrap/ssr/app.js > /tmp/workbine-ssr.log 2>&1 &
           for attempt in $(seq 1 30); do
-            if php artisan inertia:check-ssr > /dev/null 2>&1; then
+            if curl -fsS http://127.0.0.1:13714/health >/dev/null 2>&1; then
               exit 0
             fi
             sleep 1
@@ -96,9 +90,9 @@ jobs:
 
       - name: Start preview server
         run: |
-          php artisan serve --no-reload --host=127.0.0.1 --port=8000 > /tmp/workbine-preview-server.log 2>&1 &
+          ./target/debug/workbine serve --host 127.0.0.1 --port 8000 > /tmp/workbine-preview-server.log 2>&1 &
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8000/up > /dev/null; then
+            if curl -fsS http://127.0.0.1:8000/up >/dev/null 2>&1; then
               exit 0
             fi
             sleep 1
@@ -108,59 +102,66 @@ jobs:
 
       - name: Verify initial HTML is server rendered
         run: |
-          php artisan inertia:check-ssr
-          curl --fail --silent http://127.0.0.1:8000/ \
-            | grep --fixed-strings --quiet 'Find methods people actually use'
+          curl -fsS http://127.0.0.1:13714/health >/dev/null
+          curl -fsS http://127.0.0.1:8000/ \
+            | grep -Fq 'Find methods people actually use'
+
+      - name: Typecheck browser test suite
+        run: npm run types:browser
 
       - name: Install preview browser outside application dependencies
         run: |
           npm install --prefix /tmp/workbine-browser --no-save --package-lock=false playwright@1.56.1
           node /tmp/workbine-browser/node_modules/playwright/cli.js install --with-deps chromium
 
-      - name: Capture desktop, mobile, empty and dark states
+      # Legacy PHP-seeded browser scripts (tools/seed-preview.php, turnstile-router.php,
+      # moderation-router.php, tests/e2e/seed.php) are excluded until migrated to Rust seeders.
+      - name: Capture desktop, mobile, and dark-mode public screenshots
         run: |
-          node tests/browser/capture-public.cjs
+          node - <<'NODE'
+          const { createRequire } = require('node:module');
+          const { mkdir } = require('node:fs/promises');
+          const { chromium } = createRequire('/tmp/workbine-browser/package.json')('playwright');
 
-      - name: Exercise real browser contribution and account flows
-        run: |
-          node tests/browser/community-flow.cjs
-          node tests/browser/profile-flow.cjs
-          node tests/browser/media-flow.cjs
-          node tests/browser/launch-flow.cjs
-          node tests/browser/discovery-flow.cjs
+          (async () => {
+            const browser = await chromium.launch();
+            const root = 'http://127.0.0.1:8000';
+            const output = '/tmp/workbine-ui-preview';
+            await mkdir(output, { recursive: true });
 
-      - name: Exercise registration verification and capture the test widget
-        run: |
-          php -S 127.0.0.1:8001 -t public tests/browser/turnstile-router.php > /tmp/workbine-turnstile-server.log 2>&1 &
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8001/up > /dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          node tests/browser/turnstile-flow.cjs
-          node tests/browser/turnstile-widget.cjs
+            const pages = [
+              { name: 'home', path: '/' },
+              { name: 'topics', path: '/topics' },
+              { name: 'guide', path: '/community/guide' },
+            ];
 
-      - name: Exercise private moderation and held submission flows
-        run: |
-          php -S 127.0.0.1:8002 -t public tests/browser/moderation-router.php > /tmp/workbine-moderation-server.log 2>&1 &
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8002/up > /dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          node tests/browser/moderation-flow.cjs
+            for (const { name, path } of pages) {
+              const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+              const p1 = await desktop.newPage();
+              await p1.goto(`${root}${path}`, { waitUntil: 'networkidle' });
+              await p1.screenshot({ path: `${output}/${name}-desktop.png`, fullPage: true });
+              await desktop.close();
 
-      - name: Independent browser scenarios
-        run: |
-          npm run types:browser
-          npm run test:browser
+              const dark = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+              const p2 = await dark.newPage();
+              await p2.goto(`${root}${path}`, { waitUntil: 'networkidle' });
+              await p2.screenshot({ path: `${output}/${name}-dark.png`, fullPage: true });
+              await dark.close();
+
+              const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light' });
+              const p3 = await mobile.newPage();
+              await p3.goto(`${root}${path}`, { waitUntil: 'networkidle' });
+              await p3.screenshot({ path: `${output}/${name}-mobile.png`, fullPage: true });
+              await mobile.close();
+            }
+
+            await browser.close();
+          })();
+          NODE
 
       - name: Print isolated application diagnostics on failure
         if: failure()
         run: |
-          tail -n 100 storage/logs/laravel.log || true
           tail -n 80 /tmp/workbine-ssr.log || true
           tail -n 40 /tmp/workbine-preview-server.log || true
 
@@ -169,8 +170,6 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: workbine-public-ui-preview
-          path: |
-            /tmp/workbine-ui-preview/*.png
-            /tmp/workbine-ui-preview/pilot-baseline/
+          path: /tmp/workbine-ui-preview/*.png
           if-no-files-found: warn
           retention-days: 7

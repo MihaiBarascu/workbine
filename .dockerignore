@@ -5,6 +5,7 @@
 !.env.example
 node_modules
 vendor
+target
 public/build
 public/hot
 public/storage

@@ -25,15 +25,14 @@ The product should feel like getting useful advice from a practical friend, not 
 
 ## Stack
 
-- Laravel 13
+- Laravel Rust (`laravel-rust` 0.1, Tokio + Axum)
 - React 19
 - Inertia 3
 - TypeScript
-- PostgreSQL
+- PostgreSQL (SQLite in local tests)
 - Tailwind / shadcn components
-- Laravel Wayfinder
-- Laravel Fortify authentication
-- Laravel Socialite for Google login
+- Resend transactional mail
+- Cloudflare R2 S3-compatible media storage
 - Docker deployment on Dokploy
 
 Keep the application as one monolith unless there is a concrete reason to split it.

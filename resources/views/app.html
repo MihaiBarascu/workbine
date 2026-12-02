@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <script>
+            (function() {
+                const appearance = localStorage.getItem('appearance') || 'system';
+                if (appearance === 'dark' || (appearance === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                    document.documentElement.classList.add('dark');
+                }
+            })();
+        </script>
+        <style>
+            html { background-color: #f8f9fb; }
+            html.dark { background-color: #16181d; }
+        </style>
+        <link rel="icon" href="/favicon.ico?v=workbine-light" sizes="any">
+        <link rel="icon" href="/favicon.svg?v=workbine-light" type="image/svg+xml">
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=workbine-light">
+
+        {{ vite_react_refresh() }}
+        {{ vite("resources/css/app.css", "resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
+        {{ inertia_head }}
+    </head>
+    <body class="font-sans antialiased">
+        {{ inertia }}
+    </body>
+</html>

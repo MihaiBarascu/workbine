@@ -38,10 +38,10 @@ jobs:
 
       - name: Build the production frontend fingerprint
         run: |
-          docker build --tag workbine-release-fingerprint .
+          docker build --target frontend --tag workbine-release-fingerprint .
           container_id="$(docker create workbine-release-fingerprint)"
           trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
-          docker cp "$container_id:/var/www/html/public/build/manifest.json" /tmp/expected-manifest.json
+          docker cp "$container_id:/app/public/build/manifest.json" /tmp/expected-manifest.json
 
       - name: Verify the live release without writing production data
         run: |
