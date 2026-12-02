@@ -1,46 +1,48 @@
-FROM node:22-bookworm-slim AS node
+FROM node:22-bookworm-slim AS frontend
 
-FROM php:8.4-apache-bookworm
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY resources ./resources
+COPY public ./public
+COPY tsconfig.json vite.config.ts ./
+RUN npm run build && npm prune --omit=dev
 
-# Require the fixes for CVE-2026-109618 and CVE-2026-109619.
-RUN php -r 'if (PHP_VERSION_ID < 80427) { fwrite(STDERR, "PHP 8.4.27 or later is required\n"); exit(1); }'
+FROM rust:1.100-bookworm AS builder
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libjpeg62-turbo-dev libpng-dev libwebp-dev libicu-dev \
-        libpq-dev \
-        libzip-dev \
-        supervisor \
-        unzip \
-    && docker-php-ext-configure gd --with-jpeg --with-webp \
-    && docker-php-ext-install -j"$(nproc)" bcmath exif gd intl opcache pdo_pgsql zip \
-    && a2enmod rewrite \
+    && apt-get install -y --no-install-recommends pkg-config libssl-dev libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+WORKDIR /app
+COPY Cargo.toml Cargo.lock build.rs rustfmt.toml ./
+COPY .cargo ./.cargo
+COPY src ./src
+COPY database ./database
+COPY resources/views ./resources/views
+RUN cargo build --release --bin workbine
 
-RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+FROM debian:bookworm-slim AS runtime
 
-WORKDIR /var/www/html
-COPY . .
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl libssl3 supervisor \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN composer install --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader \
-    && php artisan wayfinder:generate --with-form --no-interaction \
-    && npm ci \
-    && npm run build \
-    && npm prune --omit=dev \
-    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
-    && chown -R www-data:www-data storage bootstrap/cache
-
-COPY docker/uploads.ini /usr/local/etc/php/conf.d/uploads.ini
-COPY docker/security.ini /usr/local/etc/php/conf.d/security.ini
-COPY docker/apache-vhost.conf /etc/apache2/sites-available/000-default.conf
+WORKDIR /app
+COPY --from=builder /app/target/release/workbine /usr/local/bin/workbine
+COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
+COPY --from=frontend /app/public ./public
+COPY --from=frontend /app/bootstrap/ssr ./bootstrap/ssr
+COPY --from=frontend /app/node_modules ./node_modules
+COPY --from=frontend /app/package.json ./package.json
+COPY resources/views ./resources/views
 COPY docker/supervisord.conf /etc/supervisor/conf.d/workbine.conf
 COPY docker/entrypoint.sh /usr/local/bin/workbine-entrypoint
-RUN chmod +x /usr/local/bin/workbine-entrypoint
+RUN chmod +x /usr/local/bin/workbine-entrypoint \
+    && mkdir -p /app/storage/app/public /app/storage/logs
+
+ENV APP_PORT=80
+ENV INERTIA_SSR=true
 
 # Set last so a new release revision does not invalidate the dependency and build layers.
 ARG WORKBINE_REVISION=
@@ -49,8 +51,7 @@ ENV WORKBINE_REVISION=${WORKBINE_REVISION}
 EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD php -r '$$c=@file_get_contents("http://127.0.0.1/up"); exit($$c===false ? 1 : 0);' \
-        && php artisan inertia:check-ssr >/dev/null 2>&1
+    CMD curl -fsS http://127.0.0.1/up && curl -fsS http://127.0.0.1:13714/health || exit 1
 
 ENTRYPOINT ["workbine-entrypoint"]
 CMD ["supervisord", "-n", "-c", "/etc/supervisor/conf.d/workbine.conf"]

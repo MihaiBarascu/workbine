@@ -26,7 +26,7 @@ Public profiles use `/members/{username}`. Usernames are assigned automatically 
 
 ## Stack
 
-Laravel 13 + React 19 + Inertia 3 + TypeScript + PostgreSQL.
+Laravel Rust (`laravel-rust` 0.1) + React 19 + Inertia 3 + TypeScript + PostgreSQL.
 
 Production uses PostgreSQL through environment variables. Local setup and CI keep Laravel's lightweight SQLite defaults.
 

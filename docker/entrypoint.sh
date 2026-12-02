@@ -1,7 +1,5 @@
-#!/bin/sh
-set -e
+#!/usr/bin/env bash
+set -euo pipefail
 
-php artisan migrate --force
-php artisan optimize
-
+workbine migrate --force
 exec "$@"

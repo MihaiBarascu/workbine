@@ -68,8 +68,9 @@ export function PublicShell({ children, discovery }: Props) {
         const mobile = window.matchMedia('(max-width: 760px)');
         const updateHeader = () => {
             // Hysteresis avoids a jump when the search row leaves the layout.
-            setMobileHeaderCompact((compact) =>
-                mobile.matches && window.scrollY > (compact ? 12 : 72),
+            setMobileHeaderCompact(
+                (compact) =>
+                    mobile.matches && window.scrollY > (compact ? 12 : 72),
             );
         };
 

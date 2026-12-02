@@ -116,7 +116,7 @@ jobs:
           docker pull --platform linux/arm64 "$IMAGE@$DIGEST"
           container_id="$(docker create --platform linux/arm64 "$IMAGE@$DIGEST")"
           trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
-          docker cp "$container_id:/var/www/html/public/build/manifest.json" /tmp/expected-manifest.json
+          docker cp "$container_id:/app/public/build/manifest.json" /tmp/expected-manifest.json
 
       - name: Point the environment tag at the release
         shell: bash

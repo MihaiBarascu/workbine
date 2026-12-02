@@ -100,13 +100,13 @@ jobs:
 
           verify_script=$(cat <<'VERIFY'
           set -eu
-          php --version
+          test -x /usr/local/bin/workbine
           node --version
-          test -f bootstrap/ssr/app.js
+          test -f /app/bootstrap/ssr/app.js
+          test -f /app/public/build/manifest.json
           test -x /usr/local/bin/workbine-entrypoint
           test -f /etc/supervisor/conf.d/workbine.conf
           test "$WORKBINE_REVISION" = "$EXPECTED_REVISION"
-          php artisan --version
 
           supervisord -n -c /etc/supervisor/conf.d/workbine.conf > /tmp/supervisord.log 2>&1 &
           supervisor_pid=$!
@@ -118,11 +118,11 @@ jobs:
           trap cleanup EXIT
 
           served_revision() {
-            php -r '$headers = @get_headers("http://127.0.0.1/up", true); echo is_array($headers) ? (array_change_key_case($headers)["x-workbine-revision"] ?? "") : "";'
+            curl -fsSI http://127.0.0.1/up 2>/dev/null | awk -F': ' 'tolower($1)=="x-workbine-revision"{gsub(/\r/,"",$2); print $2}'
           }
 
           for attempt in $(seq 1 30); do
-            if php artisan inertia:check-ssr >/dev/null 2>&1 && [ "$(served_revision)" = "$EXPECTED_REVISION" ]; then
+            if curl -fsS http://127.0.0.1:13714/health >/dev/null 2>&1 && [ "$(served_revision)" = "$EXPECTED_REVISION" ]; then
               # The SSR renderer handles untrusted page data, so it must not run as root.
               ssr_owners=$(for process in /proc/[0-9]*; do
                 if [ "$(cat "$process/comm" 2>/dev/null)" = node ]; then stat -c %U "$process" 2>/dev/null || true; fi
@@ -149,6 +149,11 @@ jobs:
 
           docker run --rm --platform linux/arm64 \
             --env EXPECTED_REVISION="$GITHUB_SHA" \
+            --env APP_ENV=production \
+            --env APP_KEY=base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+            --env DB_CONNECTION=sqlite \
+            --env DB_DATABASE=:memory: \
+            --env INERTIA_SSR=true \
             --entrypoint sh "$IMAGE@$DIGEST" -c "$verify_script"
 
       - name: Record immutable release artifact

@@ -1,5 +1,4 @@
 import inertia from '@inertiajs/vite';
-import { wayfinder } from '@laravel/vite-plugin-wayfinder';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -12,6 +11,7 @@ export default defineConfig({
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: true,
+            detectTls: false,
             fonts: [
                 bunny('Instrument Sans', {
                     weights: [400, 500, 600],
@@ -28,9 +28,6 @@ export default defineConfig({
             presets: [reactCompilerPreset()],
         }),
         tailwindcss(),
-        wayfinder({
-            formVariants: true,
-        }),
     ]),
     server: {
         watch: {
@@ -39,7 +36,8 @@ export default defineConfig({
                 '**/.claude/**',
                 '**/.cursor/**',
                 '**/.junie/**',
-                '**/vendor/**',
+                '**/storage/**',
+                '**/target/**',
             ],
         },
     },
@@ -49,11 +47,14 @@ export default defineConfig({
             'node_modules/**',
             'public/**',
             'bootstrap/ssr/**',
+            'target/**',
+            'storage/**',
             'tailwind.config.js',
-            'resources/js/actions/**',
             'resources/js/components/ui/*',
-            'resources/js/routes/**',
             'resources/js/wayfinder/**',
+            'src/**',
+            'database/**',
+            'tests/**',
         ],
         options: {
             denyWarnings: true,
@@ -69,9 +70,17 @@ export default defineConfig({
         htmlWhitespaceSensitivity: 'css',
         ignorePatterns: [
             '.github/**',
+            '.agents/**',
+            'Cargo.toml',
+            'Cargo.lock',
             'composer.json',
             'resources/js/components/ui/*',
-            'resources/views/mail/*',
+            'resources/views/**',
+            'src/**',
+            'database/**',
+            'tests/**',
+            'docs/**',
+            'target/**',
         ],
         sortTailwindcss: {
             functions: ['clsx', 'cn', 'cva'],
