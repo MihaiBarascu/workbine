@@ -122,7 +122,9 @@ jobs:
           }
 
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:13714/health >/dev/null 2>&1 && [ "$(served_revision)" = "$EXPECTED_REVISION" ]; then
+            if curl -fsS http://127.0.0.1:13714/health >/dev/null 2>&1 \
+              && [ "$(served_revision)" = "$EXPECTED_REVISION" ] \
+              && grep -q "success: queue-worker entered RUNNING state" /tmp/supervisord.log; then
               # The SSR renderer handles untrusted page data, so it must not run as root.
               ssr_owners=$(for process in /proc/[0-9]*; do
                 if [ "$(cat "$process/comm" 2>/dev/null)" = node ]; then stat -c %U "$process" 2>/dev/null || true; fi
