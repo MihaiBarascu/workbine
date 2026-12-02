@@ -173,3 +173,20 @@ jobs:
             cat /tmp/supervisord.log
             exit 1
           '
+
+      - name: Scan production image with Trivy
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 0 \
+            --format table \
+            workbine-production-ssr | tee /tmp/trivy-report.txt
+          {
+            echo "### Trivy image scan (HIGH/CRITICAL, fixed)"
+            echo '```'
+            tail -n 60 /tmp/trivy-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
