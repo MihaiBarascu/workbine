@@ -19,9 +19,11 @@ dedicated subdomain can separate transactional sending from future marketing.
 The API key must allow sending from that domain. SMTP credentials are unnecessary
 when using the Resend API transport. Keep the key in deployment secrets only.
 
-The container entrypoint rebuilds Laravel's configuration cache on startup, so
-saved environment changes take effect in the next deployment. These built-in
-account notifications send synchronously and do not require a queue worker.
+Saved environment changes take effect in the next deployment. Since the Laravel
+Rust migration, mail is queued on `QUEUE_CONNECTION=database` and delivered by the
+`queue-worker` Supervisor program (`workbine queue:work`) inside the same
+container. If the worker is not running, messages stay in the `jobs` table and
+nothing is sent; `failed_jobs` holds deliveries that exhausted their attempts.
 
 Accounts use Laravel/Fortify's standard `MustVerifyEmail` contract, registration
 notification, signed expiring links, authenticated confirmation and throttled

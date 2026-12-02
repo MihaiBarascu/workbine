@@ -1,11 +1,34 @@
 # Workbine status
 
-Last updated: 2026-09-30.
+Last updated: 2026-12-02.
 
 This is a public repository. This handoff records product behavior, completed
 releases and development rules. Account details, server inventories, operational
 check results, customer activity and recovery arrangements belong in the private
 handoff described in [AGENTS.md](../AGENTS.md), not in public commits or PRs.
+
+## Laravel Rust migration — 2026-12-02
+
+The backend moved from Laravel 13 (PHP) to `laravel-rust` 0.1 (Tokio + Axum) in
+#80 (`db27e18`), followed by `0af5156` (pgsql `DB_*` variables, R2 disk config),
+`91bc130` (legacy framework tables, faster Docker build) and `bbb853f` (queue
+worker). The React/Inertia frontend is unchanged apart from static Wayfinder
+helpers. Sections below this one describe product behavior and were written for
+the PHP implementation; behavior is expected to match, but PHP-specific file,
+class and test names in them no longer exist.
+
+Important behavior difference: `laravel-rust` queues transactional mail
+(`laravel.mail.deliver.v1`) on `QUEUE_CONNECTION=database`, whereas PHP sent the
+verification notification synchronously. The image therefore runs
+`workbine queue:work` under Supervisor next to `workbine serve` and Inertia SSR,
+and the release verification fails if the worker does not reach RUNNING. Expect
+more such differences: when PHP behavior and Rust behavior disagree, check the
+`laravel-rust` default before assuming an application bug.
+
+**The migration is not finished.** The ordered follow-up list is in
+[BACKLOG.md](BACKLOG.md#after-the-laravel-rust-migration). Most importantly, the
+local test runner and parts of the documentation still target PHP, and backend
+test coverage dropped from 63 PHP test files to 13 Rust tests.
 
 ## Photo viewer and interface pass — 2026-09-30
 

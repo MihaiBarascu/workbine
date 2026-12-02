@@ -46,8 +46,12 @@ Every third-party action in the workflows is pinned to a full commit SHA, with i
 version in a trailing comment. Update a pin deliberately after reviewing the
 release instead of switching back to a moving tag.
 
-Inside the image, Supervisor starts Apache and the Inertia SSR server. Apache
-workers and the SSR process run as `www-data`, not root.
+Inside the image, Supervisor starts three programs: `workbine serve` (HTTP),
+`workbine queue:work` (queued mail and other jobs) and the Inertia SSR server.
+The SSR process runs as `www-data`, not root. The entrypoint runs
+`workbine migrate --force` before Supervisor starts. Each environment runs one
+replica, so there is exactly one queue worker per environment; review the queue
+setup before scaling replicas.
 
 ## Approval
 

@@ -34,6 +34,43 @@ A repository merge is not by itself evidence that a particular build is live.
 Use the read-only production verification described in [TESTING.md](TESTING.md)
 when the live release must be established before further merges.
 
+## After the Laravel Rust migration
+
+Added 2026-12-02. Work these in order; each item is small enough for one session.
+See the migration notes at the top of [STATUS.md](STATUS.md).
+
+1. **Port the local test runner to Rust.** `tools/test-local.sh` and
+   `docker/testing/` still build a PHP 8.4/Composer image and run Pint, PHPStan
+   and PHPUnit, which no longer exist. Replace them with `cargo fmt --check`,
+   `cargo clippy --all-targets -- -D warnings`, `cargo test` (SQLite and
+   PostgreSQL), the frontend checks and the Playwright browser flows, then update
+   [TESTING.md](TESTING.md) and the "Quality checks" list in AGENTS.md. Until this
+   is done, the documented release gate cannot run; record which checks were
+   actually executed instead of claiming the gate passed.
+2. **Restore backend test coverage.** The PHP suite had 63 test files; `tests/`
+   now has 13 Rust tests. Use the PHP tests from the pre-migration revision
+   (`git show 83f445a:tests/...`) as a checklist and port the critical flows
+   first: registration, email verification and resend, password reset, 2FA and
+   passkeys, Google OAuth, method/experience revision conflicts, moderation,
+   reports and media upload limits. Each ported test should assert the behavior
+   described in STATUS.md, not the PHP implementation.
+3. **Audit other PHP-vs-Rust behavior differences** like the queued mail above:
+   session and CSRF handling, signed URL expiry, throttling, validation messages,
+   pagination, timezone/date formatting and error pages. Compare against the PHP
+   source at `83f445a` and add a regression test for each confirmed difference.
+4. **Check scheduled commands.** `media:prune`, `reports:review` and
+   `moderation:prune` exist as console commands; confirm what runs them in the
+   deployed image (the PHP scheduler is gone) and document the result in the
+   private handoff.
+5. **Finish the documentation sweep.** Remaining PHP references include
+   TESTING.md (PHP image, Pint/PHPStan, Composer cache), parts of EMAIL.md
+   (Fortify, configuration cache) and the PHP class names in STATUS.md history.
+   Update facts, keep history clearly marked as history.
+6. **Measure, then decide on optimisations.** Record memory and latency of the
+   Rust image under representative load before tuning. The 826 MB image is
+   dominated by Node for SSR; shrinking it is optional and lower priority than
+   tests.
+
 ## Operational work
 
 Deployment-specific account details, recovery status, service checks and capacity

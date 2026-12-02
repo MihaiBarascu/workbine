@@ -1,6 +1,8 @@
 # Workbine AI Development Guide
 
 Read this file together with `README.md` and `docs/STATUS.md` before changing the project.
+The backend was migrated from PHP to Laravel Rust on 2026-12-02; start with the
+migration notes at the top of `docs/STATUS.md` and the follow-up list in `docs/BACKLOG.md`.
 
 ## Product direction
 
@@ -65,9 +67,13 @@ Before merging meaningful changes, verify:
 - frontend build
 - frontend formatting/lint
 - TypeScript
-- PHP formatting
-- PHPStan
-- PHPUnit/Pest test suite
+- `cargo fmt --check`
+- `cargo clippy --all-targets -- -D warnings`
+- `cargo test`
+
+The local runner still targets the removed PHP stack until item 1 in
+[docs/BACKLOG.md](docs/BACKLOG.md#after-the-laravel-rust-migration) is done; run
+the commands above directly meanwhile and record exactly which ones ran.
 
 Use the local test runner as the normal release gate. GitHub workflows provide the equivalent checks only on explicit request when no local runner is available. Review browser flow results and screenshots for interface changes.
 
