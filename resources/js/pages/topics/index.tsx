@@ -42,6 +42,7 @@ type Props = {
         prev_page_url: string | null;
     } | null;
     search: string;
+    exploreExample: { href: string; is_method: boolean } | null;
 };
 
 export default function TopicsIndex({
@@ -56,6 +57,7 @@ export default function TopicsIndex({
     categoryCounts,
     availableTags,
     people,
+    exploreExample,
 }: Props) {
     const { auth } = usePage<{ auth: { user: User | null } }>().props;
     const [topicTitle, setTopicTitle] = useState('');
@@ -170,7 +172,10 @@ export default function TopicsIndex({
                 }
             />
             <main className="wb-notebook wb-discovery wb-connected-discovery">
-                <header className="wb-notebook-masthead">
+                <header
+                    className="wb-notebook-masthead"
+                    data-guest={auth.user ? undefined : ''}
+                >
                     <div>
                         <p className="wb-welcome-kicker">
                             Practical knowledge. Real experience.
@@ -180,6 +185,16 @@ export default function TopicsIndex({
                             Explore a topic, compare different approaches, and
                             see what happened when others tried them.
                         </p>
+                        {exploreExample && (
+                            <Button asChild className="wb-explore-example">
+                                <Link href={exploreExample.href}>
+                                    {exploreExample.is_method
+                                        ? 'Read an example method'
+                                        : 'Explore a topic'}
+                                    <ArrowRight aria-hidden="true" />
+                                </Link>
+                            </Button>
+                        )}
                     </div>
                     <div className="wb-globe-links">
                         <Link href="/topics#topics">
@@ -190,10 +205,12 @@ export default function TopicsIndex({
                             <Users />
                             People
                         </Link>
-                        <Link href="/topics/create">
-                            <Sparkles />
-                            Start a topic
-                        </Link>
+                        {auth.user && (
+                            <Link href="/topics/create">
+                                <Sparkles />
+                                Start a topic
+                            </Link>
+                        )}
                         <span>
                             Knowledge
                             <br />

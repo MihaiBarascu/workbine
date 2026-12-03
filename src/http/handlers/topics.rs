@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use laravel::auth::Auth;
 use laravel::db;
+use laravel::head::{self, Head, OgType};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -12,6 +13,10 @@ use crate::models::{Experience, MediaImage, Method, SavedTopic, Topic, TopicLike
 use crate::services::content_moderation;
 use crate::support::photos::{self, PhotoInput};
 use crate::support::{contribution_revision, field_error, rich_text, topic_discovery};
+
+const TOPICS_TITLE: &str = "Practical knowledge from real experience";
+const TOPICS_DESCRIPTION: &str =
+    "Explore a topic, compare different approaches, and see what happened when others tried them.";
 
 #[laravel::query]
 pub struct TopicIndexQuery {
@@ -89,6 +94,12 @@ struct PeopleSummary {
     avatar_url: Option<String>,
     topics_count: i64,
     methods_count: i64,
+}
+
+#[derive(Serialize)]
+struct ExploreExample {
+    href: String,
+    is_method: bool,
 }
 
 pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> laravel::Result<Response> {
@@ -176,16 +187,19 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
     let page_num = paginator.current_page();
 
     let topic_ids: Vec<i64> = paginator.items().iter().map(|t| t.id).collect();
-    let serialized_topics = serialize_topic_list(paginator.items(), viewer_id, &topic_ids, {
-        search.is_empty()
-            && view == "latest"
-            && sort == "newest"
-            && scope == "topics"
-            && category.is_empty()
-            && tag.is_empty()
-            && page_num == 1
-    })
-    .await?;
+    let default_listing = search.is_empty()
+        && view == "latest"
+        && sort == "newest"
+        && scope == "topics"
+        && category.is_empty()
+        && tag.is_empty()
+        && page_num == 1;
+    let serialized_topics = serialize_topic_list(paginator.items(), viewer_id, &topic_ids, default_listing).await?;
+    let explore_example = if default_listing && viewer_id.is_none() {
+        explore_example(&serialized_topics, &topic_ids).await?
+    } else {
+        None
+    };
 
     let mut topic_iter = serialized_topics.into_iter();
     let topics_page = paginator.map(|_| topic_iter.next().expect("aligned topic items"));
@@ -259,6 +273,20 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
         None
     };
 
+    if default_listing {
+        let config = laravel::config();
+        let base_url = config.app.url.trim_end_matches('/');
+        head::merge(
+            Head::new()
+                .title(TOPICS_TITLE)
+                .title_template(format!("%s - {}", config.app.name))
+                .description(TOPICS_DESCRIPTION)
+                .canonical_url(format!("{base_url}/topics"))
+                .og_type(OgType::Website)
+                .og_title(TOPICS_TITLE),
+        );
+    }
+
     let mut response = inertia::render(
         "topics/index",
         props! {
@@ -273,6 +301,7 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
             availableTags => available_tags,
             categoryCounts => category_counts,
             people => people,
+            exploreExample => explore_example,
         },
     )
     .into_response();
@@ -284,6 +313,42 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
     }
 
     Ok(response)
+}
+
+async fn explore_example(topics: &[TopicSummary], topic_ids: &[i64]) -> laravel::Result<Option<ExploreExample>> {
+    let Some(first_topic) = topics.first() else {
+        return Ok(None);
+    };
+    if let Some((topic, method)) = topics
+        .iter()
+        .find_map(|topic| topic.method_preview.as_ref().map(|method| (topic, method)))
+    {
+        return Ok(Some(ExploreExample {
+            href: format!("/topics/{}/methods/{}", topic.slug, method.id),
+            is_method: true,
+        }));
+    }
+
+    // The feed preview is reserved for methods with a reported experience. Guests
+    // can still open a published method while the community is getting started.
+    let method = Method::query()
+        .filter(Method::topic_id.is_in(topic_ids.to_vec()) & Method::hidden_at.is_null())
+        .order_by(Method::created_at.desc())
+        .order_by(Method::id.desc())
+        .first()
+        .await?;
+    if let Some(method) = method
+        && let Some(topic) = topics.iter().find(|topic| topic.id == method.topic_id)
+    {
+        return Ok(Some(ExploreExample {
+            href: format!("/topics/{}/methods/{}", topic.slug, method.id),
+            is_method: true,
+        }));
+    }
+    Ok(Some(ExploreExample {
+        href: format!("/topics/{}", first_topic.slug),
+        is_method: false,
+    }))
 }
 
 pub async fn create(Query(q): Query<TopicCreateQuery>) -> Page {
@@ -531,6 +596,31 @@ pub async fn show(auth: Auth<User>, Params(slug): Params<String>) -> laravel::Re
         }
         None => false,
     };
+
+    let config = laravel::config();
+    let base_url = config.app.url.trim_end_matches('/');
+    let description = topic
+        .description
+        .as_deref()
+        .unwrap_or("")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let description = if description.is_empty() {
+        format!("Methods and experiences about {}", topic.title)
+    } else {
+        description
+    };
+    let description: String = description.chars().take(180).collect();
+    head::merge(
+        Head::new()
+            .title(&topic.title)
+            .title_template(format!("%s - {}", config.app.name))
+            .description(description.trim_end())
+            .canonical_url(format!("{base_url}/topics/{}", topic.slug))
+            .og_type(OgType::Article)
+            .og_title(&topic.title),
+    );
 
     Ok(inertia::render(
         "topics/show",

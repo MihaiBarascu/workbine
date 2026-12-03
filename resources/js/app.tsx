@@ -10,6 +10,11 @@ const appName = import.meta.env.VITE_APP_NAME || 'Workbine';
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
+    // The Rust response already formats its title. Page components set the client title.
+    serverHead: ({ props }) =>
+        Array.isArray(props.head)
+            ? props.head.filter((tag: string) => !tag.startsWith('<title '))
+            : [],
     layout: (name) => {
         switch (true) {
             case name === 'welcome' ||

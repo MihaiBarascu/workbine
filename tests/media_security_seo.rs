@@ -79,7 +79,11 @@ async fn media_prune_removes_unreferenced_images(app: Application) -> laravel::R
 
 fn app_with_revision() -> laravel::Application {
     app::testing::configure()
-        .with_envs([("WORKBINE_REVISION", "abc123def")])
+        .with_envs([
+            ("WORKBINE_REVISION", "abc123def"),
+            ("APP_NAME", "Workbine"),
+            ("APP_URL", "https://workbine.test/"),
+        ])
         .create()
 }
 
@@ -97,6 +101,61 @@ async fn security_headers_revision_sitemap_and_404_work(app: Application) -> lar
     app.get("/sitemap.xml").await.assert_ok().assert_see("<urlset");
 
     app.get("/non-existent-route-xyz").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_revision)]
+async fn public_topics_render_metadata_in_initial_html(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let topic = Topic::factory()
+        .for_(Topic::user, &user)
+        .state(|t, _| {
+            t.title("Repair a chair")
+                .slug("repair-a-chair")
+                .description(None::<String>)
+        })
+        .create()
+        .await?;
+
+    for (path, title, description) in [
+        (
+            "/topics".to_owned(),
+            "Practical knowledge from real experience",
+            "Explore a topic, compare different approaches, and see what happened when others tried them.",
+        ),
+        (
+            format!("/topics/{}", topic.slug),
+            "Repair a chair",
+            "Methods and experiences about Repair a chair",
+        ),
+    ] {
+        let response = app.get(&path).await;
+        let html = response.assert_ok().text();
+        let (head, _) = html
+            .split_once("</head>")
+            .expect("initial response contains a document head");
+        for marker in [
+            "<title",
+            "name=\"description\"",
+            "rel=\"canonical\"",
+            "property=\"og:title\"",
+            "property=\"og:description\"",
+        ] {
+            assert_eq!(head.matches(marker).count(), 1, "{path}: {marker}");
+        }
+        assert!(head.contains(&format!(">{title} - Workbine</title>")));
+        assert!(head.contains(&format!("href=\"https://workbine.test{path}\"")));
+        assert!(head.contains(&format!("name=\"description\" content=\"{description}\"")));
+        assert!(head.contains(&format!("property=\"og:title\" content=\"{title}\"")));
+        assert!(head.contains(&format!("property=\"og:description\" content=\"{description}\"")));
+    }
+
+    let html = app.get("/topics?q=chair").await.assert_ok().text();
+    let (head, _) = html
+        .split_once("</head>")
+        .expect("search response contains a document head");
+    assert!(!head.contains("rel=\"canonical\""));
 
     Ok(())
 }
