@@ -38,6 +38,7 @@ jobs:
       SESSION_DRIVER: memory
       CACHE_STORE: memory
       MAIL_MAILER: log
+      QUEUE_CONNECTION: sync
       COMMUNITY_REPORTS_ENABLED: true
       MEDIA_ENABLED: true
       MEDIA_DISK: public
@@ -114,8 +115,6 @@ jobs:
           npm install --prefix /tmp/workbine-browser --no-save --package-lock=false playwright@1.56.1
           node /tmp/workbine-browser/node_modules/playwright/cli.js install --with-deps chromium
 
-      # Legacy PHP-seeded browser scripts (tools/seed-preview.php, turnstile-router.php,
-      # moderation-router.php, tests/e2e/seed.php) are excluded until migrated to Rust seeders.
       - name: Capture desktop, mobile, and dark-mode public screenshots
         run: |
           node - <<'NODE'
@@ -158,6 +157,13 @@ jobs:
             await browser.close();
           })();
           NODE
+
+      # The other Playwright specs still depend on the legacy PHP fixtures.
+      - name: Exercise signup and publication on desktop and mobile
+        env:
+          DB_DATABASE: /tmp/workbine-preview.sqlite
+          WORKBINE_BROWSER_PILOT: '1'
+        run: npm run test:browser -- registration.spec.ts publish-experience.spec.ts
 
       - name: Print isolated application diagnostics on failure
         if: failure()

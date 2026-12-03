@@ -82,6 +82,7 @@ async fn invalid_login_fails_validation(app: Application) -> laravel::Result<()>
 fn app_with_turnstile() -> laravel::Application {
     app::testing::configure()
         .with_envs([
+            ("APP_URL", "http://localhost"),
             ("TURNSTILE_ENABLED", "true"),
             ("TURNSTILE_SITE_KEY", "test-site-key"),
             ("TURNSTILE_SECRET_KEY", "test-secret-key"),
@@ -107,7 +108,68 @@ async fn turnstile_blocks_registration_when_enabled_without_token(app: Applicati
             .is_none()
     );
 
-    let _http = client::fake();
+    Ok(())
+}
+
+#[laravel::test(app = app_with_turnstile)]
+async fn registration_retries_a_rejected_challenge_without_flashing_secrets(app: Application) -> laravel::Result<()> {
+    let _mail = mail::fake();
+    let _http = client::fake().prevent_stray_requests().with(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        client::sequence().push(json!({ "success": false })).push(json!({
+            "success": true,
+            "action": "register",
+            "hostname": "localhost",
+        })),
+    );
+    let form = |token| {
+        [
+            ("name", "Turnstile Retry"),
+            ("email", "retry@example.test"),
+            ("password", "preview-only-password"),
+            ("password_confirmation", "preview-only-password"),
+            ("cf-turnstile-response", token),
+        ]
+    };
+    let rejected = app
+        .post("/register")
+        .header("referer", "http://localhost/register")
+        .header("x-inertia", "true")
+        .form(form("expired-fixture-token"))
+        .await;
+    rejected
+        .assert_redirect_to("http://localhost/register")
+        .assert_session_has_input("name", "Turnstile Retry")
+        .assert_session_has_input("email", "retry@example.test")
+        .assert_session_missing_input("password")
+        .assert_session_missing_input("password_confirmation")
+        .assert_session_missing_input("cf-turnstile-response");
+    assert!(User::first_where(User::email.eq("retry@example.test")).await?.is_none());
+
+    let registration = app.get("/register").with_cookies_from(&rejected).await;
+    let page = registration.assert_inertia();
+    page.component("auth/register");
+    assert_eq!(page.prop("previousName"), Some(&json!("Turnstile Retry")));
+    assert_eq!(page.prop("previousEmail"), Some(&json!("retry@example.test")));
+    assert_eq!(
+        page.prop("errors.cf-turnstile-response"),
+        Some(&json!(
+            "Please complete the verification again, then create your account."
+        )),
+    );
+
+    let accepted = app
+        .post("/register")
+        .with_cookies_from(&registration)
+        .form(form("renewed-fixture-token"))
+        .await;
+    accepted.assert_redirect_to("/topics");
+
+    app.get("/email/verify")
+        .with_cookies_from(&accepted)
+        .await
+        .assert_inertia()
+        .component("auth/verify-email");
     Ok(())
 }
 

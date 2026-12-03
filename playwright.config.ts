@@ -60,7 +60,7 @@ export default defineConfig({
             name: 'chromium-mobile',
             use: {
                 browserName: 'chromium',
-                viewport: { width: 375, height: 812 },
+                viewport: { width: 390, height: 844 },
                 isMobile: true,
                 hasTouch: true,
             },
