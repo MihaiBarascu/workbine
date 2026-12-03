@@ -4,6 +4,17 @@ The pilot uses Playwright Test for repeatable execution and the pinned official
 Playwright CLI skill for bounded AI exploration. It extends the existing browser
 suite; it does not replace account, moderation, media or recovery coverage.
 
+## Rust preview
+
+The [public preview workflow](../.github/workflows/ui-preview.yml) runs
+`npm run test:browser -- registration.spec.ts publish-experience.spec.ts`
+against a migrated disposable SQLite database, with mail sent to the log. It
+checks signup recovery, publishing a topic and its first method, and a second
+member’s experience from separate browser sessions at 1440 and 390 pixels. The
+publication fixture creates two verified synthetic members and removes them
+after each run. The workflow retains its public screenshots and records the
+tested revision. The remaining specs use the PHP environment described below.
+
 ## Commands and environment
 
 - `bash tools/test-local.sh`: full release gate, including the original six scenarios and the account-flow additions

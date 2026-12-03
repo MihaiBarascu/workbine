@@ -18,12 +18,14 @@ pub struct RegisterForm {
     pub cf_turnstile_response: Option<String>,
 }
 
-pub async fn create() -> Page {
+pub async fn create(request: Request) -> Page {
     inertia::render(
         "auth/register",
         props! {
             passwordRules => "min:8",
             turnstileSiteKey => turnstile::site_key(),
+            previousName => request.old::<String>("name").unwrap_or_default(),
+            previousEmail => request.old::<String>("email").unwrap_or_default(),
         },
     )
 }

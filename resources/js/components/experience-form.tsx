@@ -38,7 +38,7 @@ export function ExperienceForm({ action, experience, methodRevision }: Props) {
             <Form
                 key={experienceRevision}
                 action={action}
-                method="post"
+                method="put"
                 disableWhileProcessing
                 className="space-y-5"
                 onStart={() => setSubmission('save')}
@@ -50,7 +50,6 @@ export function ExperienceForm({ action, experience, methodRevision }: Props) {
             >
                 {({ errors, processing }) => (
                     <>
-                        <input type="hidden" name="_method" value="put" />
                         <input
                             type="hidden"
                             name="method_revision"
