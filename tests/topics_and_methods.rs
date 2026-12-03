@@ -40,47 +40,6 @@ async fn public_topics_index_search_and_redirects_work(app: Application) -> lara
 }
 
 #[laravel::test]
-async fn explore_offers_only_public_examples_to_guests(app: Application) -> laravel::Result<()> {
-    let response = app.get("/topics").await;
-    assert_eq!(response.assert_inertia().prop("exploreExample"), Some(&json!(null)));
-
-    let user = User::factory().create().await?;
-    let topic = Topic::factory().for_(Topic::user, &user).create().await?;
-    Method::factory()
-        .for_(Method::topic, &topic)
-        .for_(Method::user, &user)
-        .state(|m, _| m.hidden_at(Some(laravel::now().timestamp())))
-        .create()
-        .await?;
-
-    let response = app.get("/topics").await;
-    assert_eq!(
-        response.assert_inertia().prop("exploreExample"),
-        Some(&json!({"href": format!("/topics/{}", topic.slug), "is_method": false}))
-    );
-
-    let method = Method::factory()
-        .for_(Method::topic, &topic)
-        .for_(Method::user, &user)
-        .create()
-        .await?;
-    let href = format!("/topics/{}/methods/{}", topic.slug, method.id);
-    let response = app.get("/topics").await;
-    assert_eq!(
-        response.assert_inertia().prop("exploreExample"),
-        Some(&json!({"href": href, "is_method": true}))
-    );
-    app.get(&href).await.assert_ok();
-
-    let response = app.get("/topics").acting_as(&user).await;
-    assert_eq!(response.assert_inertia().prop("exploreExample"), Some(&json!(null)));
-    let response = app.get("/topics?scope=people").await;
-    assert_eq!(response.assert_inertia().prop("exploreExample"), Some(&json!(null)));
-
-    Ok(())
-}
-
-#[laravel::test]
 async fn verified_users_can_create_topics_methods_likes_and_saves(app: Application) -> laravel::Result<()> {
     let author = User::factory().create().await?;
     let reader = User::factory().create().await?;

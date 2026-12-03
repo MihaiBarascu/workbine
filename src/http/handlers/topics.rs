@@ -96,12 +96,6 @@ struct PeopleSummary {
     methods_count: i64,
 }
 
-#[derive(Serialize)]
-struct ExploreExample {
-    href: String,
-    is_method: bool,
-}
-
 pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> laravel::Result<Response> {
     let view = match q.view.as_deref() {
         Some("unanswered") => "unanswered",
@@ -195,11 +189,6 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
         && tag.is_empty()
         && page_num == 1;
     let serialized_topics = serialize_topic_list(paginator.items(), viewer_id, &topic_ids, default_listing).await?;
-    let explore_example = if default_listing && viewer_id.is_none() {
-        explore_example(&serialized_topics, &topic_ids).await?
-    } else {
-        None
-    };
 
     let mut topic_iter = serialized_topics.into_iter();
     let topics_page = paginator.map(|_| topic_iter.next().expect("aligned topic items"));
@@ -301,7 +290,6 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
             availableTags => available_tags,
             categoryCounts => category_counts,
             people => people,
-            exploreExample => explore_example,
         },
     )
     .into_response();
@@ -313,42 +301,6 @@ pub async fn index(auth: Auth<User>, Query(q): Query<TopicIndexQuery>) -> larave
     }
 
     Ok(response)
-}
-
-async fn explore_example(topics: &[TopicSummary], topic_ids: &[i64]) -> laravel::Result<Option<ExploreExample>> {
-    let Some(first_topic) = topics.first() else {
-        return Ok(None);
-    };
-    if let Some((topic, method)) = topics
-        .iter()
-        .find_map(|topic| topic.method_preview.as_ref().map(|method| (topic, method)))
-    {
-        return Ok(Some(ExploreExample {
-            href: format!("/topics/{}/methods/{}", topic.slug, method.id),
-            is_method: true,
-        }));
-    }
-
-    // The feed preview is reserved for methods with a reported experience. Guests
-    // can still open a published method while the community is getting started.
-    let method = Method::query()
-        .filter(Method::topic_id.is_in(topic_ids.to_vec()) & Method::hidden_at.is_null())
-        .order_by(Method::created_at.desc())
-        .order_by(Method::id.desc())
-        .first()
-        .await?;
-    if let Some(method) = method
-        && let Some(topic) = topics.iter().find(|topic| topic.id == method.topic_id)
-    {
-        return Ok(Some(ExploreExample {
-            href: format!("/topics/{}/methods/{}", topic.slug, method.id),
-            is_method: true,
-        }));
-    }
-    Ok(Some(ExploreExample {
-        href: format!("/topics/{}", first_topic.slug),
-        is_method: false,
-    }))
 }
 
 pub async fn create(Query(q): Query<TopicCreateQuery>) -> Page {
