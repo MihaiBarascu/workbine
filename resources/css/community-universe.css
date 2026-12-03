@@ -274,6 +274,22 @@
 .dark .wb-cosmos-shell .wb-notebook-masthead p {
     color: #c2d3ea;
 }
+.wb-cosmos-shell .wb-notebook-masthead[data-guest] > div:first-child {
+    isolation: isolate;
+}
+.wb-cosmos-shell .wb-notebook-masthead[data-guest] > div:first-child::before {
+    position: absolute;
+    z-index: -1;
+    inset: -10px -14px;
+    border-radius: 12px;
+    background: var(--background);
+    opacity: 0.94;
+    content: '';
+}
+.wb-cosmos-shell .wb-explore-example {
+    min-height: 44px;
+    margin-top: 16px;
+}
 .wb-globe-links {
     position: absolute;
     top: -5px;
