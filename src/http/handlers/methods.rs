@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::models::{CommunityNotification, Experience, MediaImage, Method, MethodUpdate, Topic, User};
 use crate::services::content_moderation;
-use crate::support::photos::{self, GalleryTarget, PhotoInput};
+use crate::support::photos::{self, GalleryTarget};
 use crate::support::{contribution_revision, experience_revision, field_error, rich_text};
 
 #[laravel::query]
@@ -321,15 +321,7 @@ pub async fn store(
         ));
     }
 
-    let mut method_photos: Vec<PhotoInput> = Vec::new();
-    if let Some(arr) = payload.get("photos").and_then(|v| v.as_array()) {
-        for item in arr {
-            if let Ok(p) = serde_json::from_value::<PhotoInput>(item.clone()) {
-                method_photos.push(p);
-            }
-        }
-        photos::validate_inputs(&method_photos, "photos")?;
-    }
+    let method_photos = photos::parse_inputs(payload.get("photos"), "photos")?;
 
     let captions_joined = photos::captions_text(&method_photos);
     content_moderation::check_text(
@@ -488,15 +480,7 @@ pub async fn update(
         .get("photos_present")
         .and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s == "1" || s == "true")))
         .unwrap_or(false);
-    let mut method_photos: Vec<PhotoInput> = Vec::new();
-    if let Some(arr) = payload.get("photos").and_then(|v| v.as_array()) {
-        for item in arr {
-            if let Ok(p) = serde_json::from_value::<PhotoInput>(item.clone()) {
-                method_photos.push(p);
-            }
-        }
-        photos::validate_inputs(&method_photos, "photos")?;
-    }
+    let method_photos = photos::parse_inputs(payload.get("photos"), "photos")?;
 
     let captions_joined = photos::captions_text(&method_photos);
     content_moderation::check_text(

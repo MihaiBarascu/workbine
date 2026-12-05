@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use laravel::model::update;
 use laravel::storage;
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use crate::models::MediaImage;
 use crate::support::field_error;
@@ -10,10 +12,53 @@ use crate::support::field_error;
 pub const LIMIT: usize = 6;
 pub const CAPTION_LIMIT: usize = 140;
 
+pub const INVALID_INPUT: &str = "A photo could not be attached. Remove it and add it again.";
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct PhotoInput {
+    #[serde(deserialize_with = "photo_id")]
     pub id: i64,
     pub caption: Option<String>,
+}
+
+/// Accept an ID as a JSON number or as a decimal string. Inertia builds the
+/// request from `FormData`, so hidden inputs always arrive as strings ("17").
+fn photo_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Raw {
+        Number(i64),
+        Text(String),
+    }
+
+    let id = match Raw::deserialize(deserializer)? {
+        Raw::Number(id) => id,
+        Raw::Text(text) if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) => {
+            text.parse().map_err(D::Error::custom)?
+        }
+        Raw::Text(_) => return Err(D::Error::custom("photo id must be a positive integer")),
+    };
+    if id <= 0 {
+        return Err(D::Error::custom("photo id must be a positive integer"));
+    }
+    Ok(id)
+}
+
+/// Parse a gallery field from the request. A missing or null field is an empty
+/// list; whether that empties an existing gallery is the caller's decision
+/// (`{field}_present`). Any malformed entry rejects the whole request, so
+/// callers must parse before writing anything.
+pub fn parse_inputs(value: Option<&Value>, field: &str) -> laravel::Result<Vec<PhotoInput>> {
+    let photos = match value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| PhotoInput::deserialize(item).map_err(|_| field_error(field, INVALID_INPUT)))
+            .collect::<laravel::Result<Vec<_>>>()?,
+        Some(_) => return Err(field_error(field, INVALID_INPUT)),
+    };
+    validate_inputs(&photos, field)?;
+    Ok(photos)
 }
 
 #[derive(Clone, Debug, Serialize)]

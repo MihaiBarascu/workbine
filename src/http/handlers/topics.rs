@@ -442,14 +442,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, request: Request) -
             ));
         }
 
-        if let Some(arr) = body.get("method_photos").and_then(|v| v.as_array()) {
-            for item in arr {
-                if let Ok(p) = serde_json::from_value::<PhotoInput>(item.clone()) {
-                    method_photos.push(p);
-                }
-            }
-            photos::validate_inputs(&method_photos, "method_photos")?;
-        }
+        method_photos = photos::parse_inputs(body.get("method_photos"), "method_photos")?;
     }
 
     let tags_joined = tags.join(", ");
