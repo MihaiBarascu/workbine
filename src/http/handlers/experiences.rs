@@ -6,7 +6,7 @@ use laravel::time::civil::Date;
 
 use crate::models::{CommunityNotification, Experience, MediaImage, Method, Topic, User};
 use crate::services::{content_moderation, image_uploads};
-use crate::support::photos::{self, GalleryTarget, PhotoInput};
+use crate::support::photos::{self, GalleryTarget};
 use crate::support::{contribution_revision, experience_revision, field_error, rich_text};
 
 #[laravel::query]
@@ -151,15 +151,7 @@ pub async fn store(
         .get("photos_present")
         .and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s == "1" || s == "true")))
         .unwrap_or(false);
-    let mut exp_photos: Vec<PhotoInput> = Vec::new();
-    if let Some(arr) = payload.get("photos").and_then(|v| v.as_array()) {
-        for item in arr {
-            if let Ok(p) = serde_json::from_value::<PhotoInput>(item.clone()) {
-                exp_photos.push(p);
-            }
-        }
-        photos::validate_inputs(&exp_photos, "photos")?;
-    }
+    let exp_photos = photos::parse_inputs(payload.get("photos"), "photos")?;
 
     let existing =
         Experience::first_where(Experience::method_id.eq(method.id) & Experience::user_id.eq(user.id)).await?;
